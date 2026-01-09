@@ -162,25 +162,23 @@ function watchRecordingState(context) {
  */
 async function openBrowser(url) {
   try {
-    // Use simpleBrowser.show - this is what we tested and works
     await vscode.commands.executeCommand('simpleBrowser.show', url);
-    
     console.log('🪷 Opened Simple Browser with:', url);
   } catch (error) {
     console.error('Failed to open Simple Browser:', error);
-    
+
     // Fallback: show URL to user
     const action = await vscode.window.showErrorMessage(
       `Failed to open browser automatically.`,
       'Copy URL',
-      'Open Manually'
+      'Open Externally'
     );
-    
+
     if (action === 'Copy URL') {
       await vscode.env.clipboard.writeText(url);
-      vscode.window.showInformationMessage('URL copied! Use Cmd+Shift+P → "Simple Browser: Show" to open.');
-    } else if (action === 'Open Manually') {
-      vscode.window.showInformationMessage(`Open this URL: ${url}`);
+      vscode.window.showInformationMessage('URL copied to clipboard!');
+    } else if (action === 'Open Externally') {
+      vscode.env.openExternal(vscode.Uri.parse(url));
     }
   }
 }
@@ -197,7 +195,13 @@ function updateStatusBar(status) {
       statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
       statusBarItem.tooltip = 'Lotus - Recording workflow... Click to open browser.';
       break;
-    
+
+    case 'refining':
+      statusBarItem.text = '$(sync~spin) Lotus Refining';
+      statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+      statusBarItem.tooltip = 'Lotus - AI is refining your skill... Click to open browser.';
+      break;
+
     case 'stopped':
       statusBarItem.text = '$(check) Lotus Done';
       statusBarItem.backgroundColor = undefined;

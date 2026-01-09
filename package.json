@@ -24,7 +24,7 @@
     "type": "git",
     "url": "https://github.com/chrisvin-jabamani/lotus-mcp"
   },
-  "homepage": "https://www.lotus.dev",
+  "homepage": "https://www.uselotus.ai",
   "keywords": ["mcp", "lotus", "browser-automation", "cursor", "claude-code", "ai-agent"],
   "license": "MIT"
 }

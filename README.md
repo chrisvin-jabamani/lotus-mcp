@@ -40,7 +40,7 @@ cursor --install-extension /tmp/lotus.vsix
 
 ### 2. Configure
 
-Open Cursor Settings (`Cmd+Shift+J`) → **MCP** → Add:
+Create a file at `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` in your project:
 
 ```json
 {
@@ -56,11 +56,29 @@ Open Cursor Settings (`Cmd+Shift+J`) → **MCP** → Add:
 }
 ```
 
+**Quick setup (copy-paste into terminal):**
+```bash
+mkdir -p ~/.cursor
+cat > ~/.cursor/mcp.json << 'EOF'
+{
+  "mcpServers": {
+    "lotus": {
+      "command": "lotus-mcp-cursor",
+      "env": {
+        "LOTUS_API_KEY": "your-api-key",
+        "LOTUS_URL": "https://www.uselotus.ai"
+      }
+    }
+  }
+}
+EOF
+```
+
 Get your API key at [uselotus.ai](https://www.uselotus.ai)
 
 ### 3. Restart Cursor
 
-Quit and reopen Cursor.
+Quit and reopen Cursor. Look for the green dot next to "lotus" in Cursor Settings → MCP.
 
 ### 4. Create your first skill
 
@@ -138,11 +156,18 @@ The browser opens in Chrome/Safari. Demonstrate the workflow, then say "I'm done
 
 **Browser doesn't open in Cursor?**
 - Check extension installed: `Cmd+Shift+P` → "Lotus: Open Browser"
+- Look for "Lotus" in the status bar (bottom right)
 - Run command manually if needed
 
-**"Failed to connect to Lotus"?**
-- Verify your API key is correct
-- Check `LOTUS_URL` is `https://www.uselotus.ai`
+**"Failed to connect to Lotus" or "API returned HTML"?**
+- Verify your API key is correct at [uselotus.ai](https://www.uselotus.ai)
+- Check `LOTUS_URL` is exactly `https://www.uselotus.ai`
+- Check MCP server logs: In Cursor, go to Output panel → select "Lotus" from dropdown
+
+**MCP not loading in Cursor?**
+- Verify `~/.cursor/mcp.json` exists and has valid JSON
+- Check for green dot in Cursor Settings → MCP
+- Try restarting Cursor completely
 
 ---
 

@@ -1,5 +1,22 @@
 #!/usr/bin/env node
+/**
+ * Lotus MCP Server - Multi-Platform Support
+ *
+ * This MCP server works with both Cursor and Claude Code:
+ * - Cursor: Writes URL to temp file, extension opens Simple Browser
+ * - Claude Code: Opens URL in system browser
+ *
+ * Set LOTUS_PLATFORM environment variable to "cursor" or "cli" (default: "cli")
+ */
 import mic from "node-mic";
+import { writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { exec } from "child_process";
+// Platform detection
+const PLATFORM = process.env.LOTUS_PLATFORM || "cli"; // "cursor" or "cli"
+const BROWSER_URL_FILE = join(tmpdir(), "lotus-browser-url.txt");
+const RECORDING_STATE_FILE = join(tmpdir(), "lotus-recording-state.json");
 const LOTUS_API_KEY = process.env.LOTUS_API_KEY;
 const LOTUS_URL = process.env.LOTUS_URL;
 let skills = [];
@@ -13,29 +30,127 @@ function send(message) {
 function sendError(id, code, message) {
     send({ jsonrpc: "2.0", id, error: { code, message } });
 }
+function log(message) {
+    // Log to stderr so it doesn't interfere with MCP protocol on stdout
+    console.error(`[lotus-mcp:${PLATFORM}] ${message}`);
+}
+// Log config at module load (helps debug env var issues)
+log(`Config: LOTUS_URL=${LOTUS_URL}, API_KEY=${LOTUS_API_KEY ? `${LOTUS_API_KEY.slice(0, 4)}...` : 'NOT SET'}`);
+/**
+ * Fetch JSON with proper error handling for non-JSON responses
+ */
+async function fetchJson(url, options) {
+    const res = await fetch(url, options);
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+        const text = await res.text();
+        log(`API error: Expected JSON, got ${contentType}. URL: ${url}`);
+        log(`Response body (first 500 chars): ${text.slice(0, 500)}`);
+        throw new Error(`API returned ${res.status} with ${contentType || 'no content-type'}. Check LOTUS_URL and LOTUS_API_KEY.`);
+    }
+    if (!res.ok) {
+        const error = await res.json();
+        throw new Error(`API error ${res.status}: ${error.message || JSON.stringify(error)}`);
+    }
+    return res.json();
+}
+// ============================================================================
+// PLATFORM-SPECIFIC BROWSER HANDLING
+// ============================================================================
+/**
+ * Handle browser ready - platform specific
+ */
+function onBrowserReady(url, sessionId) {
+    if (PLATFORM === "cursor") {
+        // Write to temp file - VS Code extension will pick it up
+        writeFileSync(BROWSER_URL_FILE, url, "utf8");
+        writeFileSync(RECORDING_STATE_FILE, JSON.stringify({
+            status: "recording",
+            url,
+            sessionId,
+            timestamp: Date.now()
+        }), "utf8");
+        log(`Browser URL written to ${BROWSER_URL_FILE}`);
+    }
+    else {
+        // Open in system browser
+        openInSystemBrowser(url);
+    }
+}
+/**
+ * Update recording state (for Cursor status bar)
+ */
+function updateRecordingState(status) {
+    if (PLATFORM === "cursor") {
+        writeFileSync(RECORDING_STATE_FILE, JSON.stringify({
+            status,
+            timestamp: Date.now()
+        }), "utf8");
+    }
+}
+/**
+ * Open URL in system browser (for Claude Code)
+ */
+function openInSystemBrowser(url) {
+    const platform = process.platform;
+    let command;
+    if (platform === "darwin") {
+        command = `open "${url}"`;
+    }
+    else if (platform === "win32") {
+        command = `start "" "${url}"`;
+    }
+    else {
+        command = `xdg-open "${url}"`;
+    }
+    exec(command, (error) => {
+        if (error) {
+            log(`Failed to open browser: ${error.message}`);
+            log(`Please open manually: ${url}`);
+        }
+        else {
+            log(`Opened browser: ${url}`);
+        }
+    });
+}
+/**
+ * Get platform-specific instructions for the user
+ */
+function getBrowserInstructions(url) {
+    if (PLATFORM === "cursor") {
+        return `The browser should open automatically in your Cursor panel.
+
+If it doesn't appear, run: Cmd+Shift+P → "Lotus: Open Browser"`;
+    }
+    else {
+        return `I've opened the browser in a new window.
+
+If it didn't open, here's the URL: ${url}`;
+    }
+}
+// ============================================================================
+// REST OF THE MCP IMPLEMENTATION (unchanged from original)
+// ============================================================================
 async function loadSkills() {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/skills`, {
+        const data = await fetchJson(`${LOTUS_URL}/api/v1/skills`, {
             headers: { "X-API-Key": LOTUS_API_KEY }
         });
-        if (!res.ok)
-            return false;
-        const data = await res.json();
         skills = data.skills || [];
         return true;
     }
-    catch {
+    catch (e) {
+        log(`Failed to load skills: ${e.message}`);
         return false;
     }
 }
 async function executeSkill(skillId, inputs) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/skills/${skillId}/execute`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/skills/${skillId}/execute`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ inputs })
         });
-        return await res.json();
     }
     catch (e) {
         return { success: false, error: e.message };
@@ -68,14 +183,15 @@ function startMicRecording() {
             chunks.push(data);
         });
         audioStream.on("error", (err) => {
-            console.error("[lotus-mcp] Mic error:", err.message);
+            log(`Mic error: ${err.message}`);
         });
         micInstance.start();
         activeRecordingSession.micInstance = micInstance;
         activeRecordingSession.audioChunks = chunks;
+        log("Microphone recording started");
     }
     catch (err) {
-        console.error("[lotus-mcp] Failed to start mic:", err.message);
+        log(`Failed to start mic: ${err.message}`);
     }
 }
 // Stop microphone and get audio buffer
@@ -85,24 +201,23 @@ function stopMicRecording() {
     try {
         activeRecordingSession.micInstance.stop();
         const chunks = activeRecordingSession.audioChunks || [];
+        log("Microphone recording stopped");
         if (chunks.length > 0) {
             return Buffer.concat(chunks);
         }
     }
     catch (err) {
-        console.error("[lotus-mcp] Failed to stop mic:", err.message);
+        log(`Failed to stop mic: ${err.message}`);
     }
     return undefined;
 }
-// API helpers for skill creation flow
 async function apiStartRecording(url) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/record/start`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/record/start`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ url })
         });
-        return await res.json();
     }
     catch (e) {
         return { error: e.message };
@@ -110,12 +225,11 @@ async function apiStartRecording(url) {
 }
 async function apiStopRecording(sessionId, audioBase64) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/record/stop`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/record/stop`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ session_id: sessionId, audio_base64: audioBase64 })
         });
-        return await res.json();
     }
     catch (e) {
         return { error: e.message };
@@ -123,12 +237,11 @@ async function apiStopRecording(sessionId, audioBase64) {
 }
 async function apiStartRefine(sessionId, name, description) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/refine/start`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/refine/start`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ session_id: sessionId, name, description })
         });
-        return await res.json();
     }
     catch (e) {
         return { error: e.message };
@@ -136,23 +249,21 @@ async function apiStartRefine(sessionId, name, description) {
 }
 async function apiRefineStatus(sessionId) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/refine/status?session_id=${encodeURIComponent(sessionId)}`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/refine/status?session_id=${encodeURIComponent(sessionId)}`, {
             headers: { "X-API-Key": LOTUS_API_KEY }
         });
-        return await res.json();
     }
     catch (e) {
-        return { error: e.message };
+        return { status: "error", error: e.message };
     }
 }
 async function apiRefineAnswer(sessionId, answer) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/refine/answer`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/refine/answer`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ session_id: sessionId, answer })
         });
-        return await res.json();
     }
     catch (e) {
         return { error: e.message };
@@ -160,12 +271,11 @@ async function apiRefineAnswer(sessionId, answer) {
 }
 async function apiCancelSession(sessionId) {
     try {
-        const res = await fetch(`${LOTUS_URL}/api/v1/session/cancel`, {
+        return await fetchJson(`${LOTUS_URL}/api/v1/session/cancel`, {
             method: "POST",
             headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
             body: JSON.stringify({ session_id: sessionId })
         });
-        return await res.json();
     }
     catch (e) {
         return { error: e.message };
@@ -183,13 +293,14 @@ async function handleRequest(request) {
                 sendError(id, -32600, "Failed to connect to Lotus");
                 return;
             }
+            log(`Initialized (platform: ${PLATFORM})`);
             send({
                 jsonrpc: "2.0",
                 id,
                 result: {
-                    protocolVersion: "2024-11-05",
+                    protocolVersion: "2025-11-25",
                     capabilities: { tools: {} },
-                    serverInfo: { name: "lotus-mcp", version: "0.2.0" }
+                    serverInfo: { name: "lotus-mcp", version: "0.3.0" }
                 }
             });
             break;
@@ -208,11 +319,11 @@ async function handleRequest(request) {
                     required: (skill.inputs || []).map(i => i.name)
                 }
             }));
-            // Skill creation tools (new)
+            // Skill creation tools
             const creationTools = [
                 {
                     name: "lotus_start_recording",
-                    description: "Start recording a new skill. Opens a browser for the user to perform actions. The user should narrate what they're doing - audio is captured automatically via microphone.",
+                    description: "Start recording a new skill. Opens a cloud browser for the user to perform actions. The user should narrate what they're doing - audio is captured automatically via microphone.",
                     inputSchema: {
                         type: "object",
                         properties: {
@@ -232,7 +343,7 @@ async function handleRequest(request) {
                 },
                 {
                     name: "lotus_refine_skill",
-                    description: "Start refining the recorded workflow into a skill. This uses AI to convert the recording into executable code. After calling this, poll lotus_refine_status to check progress.",
+                    description: "Refine the recorded workflow into a skill. Opens a live view in the browser where you can watch the AI test and refine the skill. This tool blocks until refinement is complete or the AI has a question - no polling needed.",
                     inputSchema: {
                         type: "object",
                         properties: {
@@ -244,7 +355,7 @@ async function handleRequest(request) {
                 },
                 {
                     name: "lotus_refine_status",
-                    description: "Check the status of the refinement process. Returns 'refining' while in progress, 'question' if the AI needs clarification, 'complete' with the skill details when done, or 'error' if something went wrong.",
+                    description: "Check the status of the refinement process (for debugging only - lotus_refine_skill now blocks until complete). Returns 'refining', 'question', 'complete', or 'error'.",
                     inputSchema: {
                         type: "object",
                         properties: {},
@@ -253,7 +364,7 @@ async function handleRequest(request) {
                 },
                 {
                     name: "lotus_refine_answer",
-                    description: "Answer a clarifying question from the AI during refinement. Only call this when lotus_refine_status returns status='question'.",
+                    description: "Answer a clarifying question from the AI during refinement. After sending the answer, this tool blocks until refinement is complete or another question arises - no polling needed.",
                     inputSchema: {
                         type: "object",
                         properties: {
@@ -319,15 +430,29 @@ async function handleRequest(request) {
                     micInstance: null,
                     audioChunks: []
                 };
+                // 🎯 PLATFORM-SPECIFIC: Open browser
+                onBrowserReady(result.live_view_url, result.session_id);
+                updateRecordingState("recording");
                 // Start microphone recording
                 startMicRecording();
+                const instructions = getBrowserInstructions(result.live_view_url);
                 send({
                     jsonrpc: "2.0",
                     id,
                     result: {
                         content: [{
                                 type: "text",
-                                text: `Recording started!\n\n**Live View URL:** ${result.live_view_url}\n\nOpen this URL in your browser to perform the action you want to automate. As you work, narrate what you're doing out loud - your voice is being recorded to help understand your intent.\n\nWhen you're done, tell me and I'll call lotus_stop_recording.`
+                                text: `🎬 Recording started!
+
+${instructions}
+
+**What to do:**
+1. Navigate through the website
+2. Perform the actions you want to automate
+3. Narrate what you're doing out loud (your voice is being recorded)
+4. Tell me "I'm done" when finished
+
+I'm watching everything!`
                             }]
                     }
                 });
@@ -348,6 +473,7 @@ async function handleRequest(request) {
                 // Stop microphone and get audio
                 const audioBuffer = stopMicRecording();
                 const audioBase64 = audioBuffer ? audioBuffer.toString("base64") : undefined;
+                updateRecordingState("stopped");
                 const result = await apiStopRecording(activeRecordingSession.sessionId, audioBase64);
                 if (result.error) {
                     activeRecordingSession = null;
@@ -365,7 +491,7 @@ async function handleRequest(request) {
                 const sessionId = activeRecordingSession.sessionId;
                 activeRecordingSession = null;
                 activeRefineSession = { sessionId, liveViewUrl: "" };
-                let responseText = `Recording stopped and analyzed!\n\n**Summary:** ${result.workflow_summary}\n**Suggested Name:** ${result.suggested_name}\n**Detected Auth:** ${result.detected_auth ? "Yes" : "No"}`;
+                let responseText = `⏹️ Recording stopped!\n\n**Summary:** ${result.workflow_summary}\n**Suggested Name:** ${result.suggested_name}\n**Detected Auth:** ${result.detected_auth ? "Yes" : "No"}`;
                 if (result.transcript) {
                     responseText += `\n**Your Narration:** "${result.transcript}"`;
                 }
@@ -409,16 +535,82 @@ async function handleRequest(request) {
                     return;
                 }
                 activeRefineSession.liveViewUrl = result.live_view_url || "";
-                let responseText = `Refinement started! The AI is now converting your recording into an executable skill.`;
+                // Open browser automatically (same panel as recording)
                 if (result.live_view_url) {
-                    responseText += `\n\n**Live View URL:** ${result.live_view_url}\n(You can watch the AI test the skill in this browser)`;
+                    onBrowserReady(result.live_view_url, activeRefineSession.sessionId);
                 }
-                responseText += `\n\nPoll lotus_refine_status to check progress.`;
+                updateRecordingState("refining");
+                // Poll until complete, question, or error (internal polling - no LLM polling needed)
+                const pollInterval = 3000; // 3 seconds
+                const maxPolls = 200; // ~10 minutes max
+                for (let i = 0; i < maxPolls; i++) {
+                    await new Promise(r => setTimeout(r, pollInterval));
+                    const status = await apiRefineStatus(activeRefineSession.sessionId);
+                    if (status.status === "complete") {
+                        updateRecordingState("idle");
+                        activeRefineSession = null;
+                        await loadSkills();
+                        const skill = status.skill;
+                        if (!skill) {
+                            send({
+                                jsonrpc: "2.0",
+                                id,
+                                result: {
+                                    content: [{ type: "text", text: "Skill created but details not available. Check your skills list." }]
+                                }
+                            });
+                            return;
+                        }
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{
+                                        type: "text",
+                                        text: `✅ Skill created successfully!\n\n**Name:** ${skill.name}\n**Description:** ${skill.description}\n**Inputs:** ${skill.inputs?.length > 0 ? skill.inputs.map((i) => `${i.name} (${i.type})`).join(", ") : "None"}\n**ID:** ${skill.id}\n\nYou can now use this skill by calling ${toToolName(skill.name)}`
+                                    }]
+                            }
+                        });
+                        return;
+                    }
+                    if (status.status === "question") {
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{
+                                        type: "text",
+                                        text: `🤔 The AI has a question:\n\n**${status.question}**\n\nUse lotus_refine_answer to respond.`
+                                    }]
+                            }
+                        });
+                        return;
+                    }
+                    if (status.status === "error") {
+                        updateRecordingState("idle");
+                        activeRefineSession = null;
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{ type: "text", text: `Refinement failed: ${status.error}` }],
+                                isError: true
+                            }
+                        });
+                        return;
+                    }
+                    // Still refining - continue polling
+                    log(`Refinement in progress... (poll ${i + 1}/${maxPolls})`);
+                }
+                // Timed out
+                updateRecordingState("idle");
+                activeRefineSession = null;
                 send({
                     jsonrpc: "2.0",
                     id,
                     result: {
-                        content: [{ type: "text", text: responseText }]
+                        content: [{ type: "text", text: "Refinement timed out after 10 minutes. Please try again." }],
+                        isError: true
                     }
                 });
                 return;
@@ -449,16 +641,27 @@ async function handleRequest(request) {
                 }
                 if (result.status === "complete") {
                     activeRefineSession = null;
+                    updateRecordingState("idle");
                     // Reload skills to include the new one
                     await loadSkills();
                     const skill = result.skill;
+                    if (!skill) {
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{ type: "text", text: "Skill created but details not available. Check your skills list." }]
+                            }
+                        });
+                        return;
+                    }
                     send({
                         jsonrpc: "2.0",
                         id,
                         result: {
                             content: [{
                                     type: "text",
-                                    text: `Skill created successfully!\n\n**Name:** ${skill.name}\n**Description:** ${skill.description}\n**Inputs:** ${skill.inputs?.length > 0 ? skill.inputs.map((i) => `${i.name} (${i.type})`).join(", ") : "None"}\n**ID:** ${skill.id}\n\nYou can now use this skill by calling ${toToolName(skill.name)}`
+                                    text: `✅ Skill created successfully!\n\n**Name:** ${skill.name}\n**Description:** ${skill.description}\n**Inputs:** ${skill.inputs?.length > 0 ? skill.inputs.map((i) => `${i.name} (${i.type})`).join(", ") : "None"}\n**ID:** ${skill.id}\n\nYou can now use this skill by calling ${toToolName(skill.name)}`
                                 }]
                         }
                     });
@@ -471,7 +674,7 @@ async function handleRequest(request) {
                         result: {
                             content: [{
                                     type: "text",
-                                    text: `The AI has a question:\n\n**${result.question}**\n\nUse lotus_refine_answer to respond.`
+                                    text: `🤔 The AI has a question:\n\n**${result.question}**\n\nUse lotus_refine_answer to respond.`
                                 }]
                         }
                     });
@@ -479,6 +682,7 @@ async function handleRequest(request) {
                 }
                 if (result.status === "error") {
                     activeRefineSession = null;
+                    updateRecordingState("idle");
                     send({
                         jsonrpc: "2.0",
                         id,
@@ -494,7 +698,7 @@ async function handleRequest(request) {
                     jsonrpc: "2.0",
                     id,
                     result: {
-                        content: [{ type: "text", text: "Refinement in progress... Call lotus_refine_status again to check." }]
+                        content: [{ type: "text", text: "⏳ Refinement in progress... Call lotus_refine_status again to check." }]
                     }
                 });
                 return;
@@ -523,23 +727,89 @@ async function handleRequest(request) {
                     });
                     return;
                 }
-                const result = await apiRefineAnswer(activeRefineSession.sessionId, answer);
-                if (result.error) {
+                const answerResult = await apiRefineAnswer(activeRefineSession.sessionId, answer);
+                if (answerResult.error) {
                     send({
                         jsonrpc: "2.0",
                         id,
                         result: {
-                            content: [{ type: "text", text: `Error sending answer: ${result.error}` }],
+                            content: [{ type: "text", text: `Error sending answer: ${answerResult.error}` }],
                             isError: true
                         }
                     });
                     return;
                 }
+                // Poll until complete, another question, or error (auto-continue after answer)
+                const pollInterval = 3000; // 3 seconds
+                const maxPolls = 200; // ~10 minutes max
+                for (let i = 0; i < maxPolls; i++) {
+                    await new Promise(r => setTimeout(r, pollInterval));
+                    const status = await apiRefineStatus(activeRefineSession.sessionId);
+                    if (status.status === "complete") {
+                        updateRecordingState("idle");
+                        activeRefineSession = null;
+                        await loadSkills();
+                        const skill = status.skill;
+                        if (!skill) {
+                            send({
+                                jsonrpc: "2.0",
+                                id,
+                                result: {
+                                    content: [{ type: "text", text: "Skill created but details not available. Check your skills list." }]
+                                }
+                            });
+                            return;
+                        }
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{
+                                        type: "text",
+                                        text: `✅ Skill created successfully!\n\n**Name:** ${skill.name}\n**Description:** ${skill.description}\n**Inputs:** ${skill.inputs?.length > 0 ? skill.inputs.map((i) => `${i.name} (${i.type})`).join(", ") : "None"}\n**ID:** ${skill.id}\n\nYou can now use this skill by calling ${toToolName(skill.name)}`
+                                    }]
+                            }
+                        });
+                        return;
+                    }
+                    if (status.status === "question") {
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{
+                                        type: "text",
+                                        text: `🤔 The AI has another question:\n\n**${status.question}**\n\nUse lotus_refine_answer to respond.`
+                                    }]
+                            }
+                        });
+                        return;
+                    }
+                    if (status.status === "error") {
+                        updateRecordingState("idle");
+                        activeRefineSession = null;
+                        send({
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                content: [{ type: "text", text: `Refinement failed: ${status.error}` }],
+                                isError: true
+                            }
+                        });
+                        return;
+                    }
+                    // Still refining - continue polling
+                    log(`Refinement in progress after answer... (poll ${i + 1}/${maxPolls})`);
+                }
+                // Timed out
+                updateRecordingState("idle");
+                activeRefineSession = null;
                 send({
                     jsonrpc: "2.0",
                     id,
                     result: {
-                        content: [{ type: "text", text: "Answer received. The refinement will continue. Call lotus_refine_status to check progress." }]
+                        content: [{ type: "text", text: "Refinement timed out after 10 minutes. Please try again." }],
+                        isError: true
                     }
                 });
                 return;
@@ -557,6 +827,7 @@ async function handleRequest(request) {
                     activeRefineSession = null;
                     cancelled = true;
                 }
+                updateRecordingState("idle");
                 send({
                     jsonrpc: "2.0",
                     id,
@@ -602,6 +873,7 @@ async function handleRequest(request) {
     }
 }
 async function main() {
+    log(`Starting (platform: ${PLATFORM})`);
     let buffer = "";
     let processing = false;
     const queue = [];
