@@ -1,0 +1,30 @@
+{
+  "name": "lotus-mcp",
+  "version": "0.3.0",
+  "description": "Lotus MCP - Create browser automation skills by demonstration",
+  "type": "module",
+  "bin": {
+    "lotus-mcp": "./dist/index.js",
+    "lotus-mcp-cursor": "./bin/cursor.js",
+    "lotus-mcp-cli": "./bin/cli.js"
+  },
+  "files": ["dist", "bin", "extension"],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "node-mic": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chrisvin-jabamani/lotus-mcp"
+  },
+  "homepage": "https://www.lotus.dev",
+  "keywords": ["mcp", "lotus", "browser-automation", "cursor", "claude-code", "ai-agent"],
+  "license": "MIT"
+}

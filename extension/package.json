@@ -1,0 +1,25 @@
+{
+  "name": "lotus",
+  "displayName": "Lotus",
+  "description": "Create browser automation skills by demonstration",
+  "version": "0.1.0",
+  "publisher": "lotus",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "lotus.openBrowser",
+        "title": "Lotus: Open Browser"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lotus-dev/lotus"
+  }
+}
