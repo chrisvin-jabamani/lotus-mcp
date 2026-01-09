@@ -1,9 +1,10 @@
 {
-  "name": "lotus",
+  "name": "lotus-browser-automation",
   "displayName": "Lotus - Browser Automation Skills",
   "description": "Create browser automation skills by demonstration",
   "version": "0.2.0",
-  "publisher": "lotus",
+  "publisher": "lotus-browser",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.80.0"
   },
