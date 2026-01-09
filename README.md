@@ -18,14 +18,14 @@ npm install -g github:chrisvin-jabamani/lotus-mcp
 **2. Install the VS Code Extension:**
 ```bash
 # Download the extension
-curl -L -o lotus.vsix https://github.com/chrisvin-jabamani/lotus-mcp/raw/main/extension/lotus.vsix
+curl -L -o lotus.vsix https://github.com/chrisvin-jabamani/lotus-mcp/raw/main/extension/lotus-0.1.0.vsix
 
 # Install in Cursor
 cursor --install-extension lotus.vsix
 ```
 
 **3. Get your API key:**
-Sign up at [lotus.dev](https://www.lotus.dev) to get your API key.
+Sign up at [uselotus.ai](https://www.uselotus.ai) to get your API key.
 
 **4. Configure Cursor MCP settings:**
 
@@ -38,7 +38,7 @@ Press `Cmd+Shift+J` (Mac) or `Ctrl+Shift+J` (Windows/Linux), go to MCP settings,
       "command": "lotus-mcp-cursor",
       "env": {
         "LOTUS_API_KEY": "your-api-key-here",
-        "LOTUS_URL": "https://api.lotus.dev"
+        "LOTUS_URL": "https://www.uselotus.ai"
       }
     }
   }
@@ -64,7 +64,7 @@ npm install -g github:chrisvin-jabamani/lotus-mcp
 ```
 
 **2. Get your API key:**
-Sign up at [lotus.dev](https://www.lotus.dev) to get your API key.
+Sign up at [uselotus.ai](https://www.uselotus.ai) to get your API key.
 
 **3. Add to Claude Code:**
 ```bash
@@ -72,8 +72,8 @@ claude mcp add lotus -- lotus-mcp-cli
 ```
 
 When prompted, set the environment variables:
-- `LOTUS_API_KEY`: Your API key from lotus.dev
-- `LOTUS_URL`: `https://api.lotus.dev`
+- `LOTUS_API_KEY`: Your API key from uselotus.ai
+- `LOTUS_URL`: `https://www.uselotus.ai`
 
 **4. Start creating skills!**
 
@@ -127,7 +127,7 @@ Claude calls lotus_stop_recording → lotus_refine_skill
 
 ### "Failed to connect to Lotus"
 1. Check your API key is correct
-2. Check LOTUS_URL is set to `https://api.lotus.dev`
+2. Check LOTUS_URL is set to `https://www.uselotus.ai`
 3. Make sure you have internet connectivity
 
 ## Development
