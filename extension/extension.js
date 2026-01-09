@@ -102,11 +102,11 @@ function startFileWatcher(context) {
         lastTimestamp = mtime;
         
         const url = fs.readFileSync(BROWSER_URL_FILE, 'utf8').trim();
-        
-        // Only open if URL changed and is valid
-        if (url && url !== lastUrl && url.startsWith('http')) {
+
+        // Open if URL is valid (mtime check above ensures file was modified)
+        if (url && url.startsWith('http')) {
           lastUrl = url;
-          console.log('🪷 New browser URL detected:', url);
+          console.log('🪷 Browser URL detected:', url);
           openBrowser(url);
         }
       } catch (error) {
