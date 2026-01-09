@@ -1,0 +1,31 @@
+# Development files
+.vscode/**
+*.vsix
+.gitignore
+
+# Source maps
+**/*.map
+
+# Test files
+**/test/**
+**/tests/**
+**/__tests__/**
+*.test.js
+*.spec.js
+
+# Documentation
+*.md
+!README.md
+
+# TypeScript source
+**/*.ts
+tsconfig.json
+
+# Development dependencies in node_modules
+node_modules/**/test/**
+node_modules/**/tests/**
+node_modules/**/__tests__/**
+node_modules/**/docs/**
+node_modules/**/*.md
+node_modules/**/*.ts
+node_modules/**/.*

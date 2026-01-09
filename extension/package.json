@@ -1,8 +1,8 @@
 {
   "name": "lotus",
-  "displayName": "Lotus",
+  "displayName": "Lotus - Browser Automation Skills",
   "description": "Create browser automation skills by demonstration",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "lotus",
   "engines": {
     "vscode": "^1.80.0"
@@ -16,10 +16,23 @@
         "command": "lotus.openBrowser",
         "title": "Lotus: Open Browser"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Lotus",
+      "properties": {
+        "lotus.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Your Lotus API key (get one at uselotus.ai)"
+        }
+      }
+    }
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/chrisvin-jabamani/lotus-mcp"
+  },
+  "dependencies": {
+    "node-mic": "^1.0.1"
   }
 }

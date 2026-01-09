@@ -11,6 +11,8 @@
   "files": ["dist", "bin", "extension"],
   "scripts": {
     "build": "tsc && chmod +x dist/index.js",
+    "build:extension": "node esbuild.config.mjs && cd extension && npm install",
+    "package:extension": "npm run build:extension && cd extension && npx @vscode/vsce package",
     "prepublishOnly": "npm run build && chmod +x bin/*.js dist/index.js"
   },
   "dependencies": {
@@ -18,6 +20,8 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
     "typescript": "^5.0.0"
   },
   "repository": {

@@ -1,12 +1,13 @@
 /**
  * Lotus VS Code Extension
- * 
- * This tiny extension does ONE thing:
+ *
+ * This extension:
+ * - Registers the bundled MCP server with Cursor
  * - Watches a temp file for browser URLs
  * - When a URL appears, opens it in Simple Browser
- * 
- * The MCP server (separate process) writes to the temp file.
- * This creates a bridge between the MCP and the VS Code UI.
+ *
+ * The MCP server (bundled in mcp-server/) is registered with Cursor on activation.
+ * This creates a seamless experience where users just need to install the extension.
  */
 
 const vscode = require('vscode');
@@ -26,6 +27,29 @@ let statusBarItem;
  */
 function activate(context) {
   console.log('🪷 Lotus extension activated');
+
+  // Get API key from settings
+  const config = vscode.workspace.getConfiguration('lotus');
+  const apiKey = config.get('apiKey');
+
+  // Register MCP server with Cursor
+  if (vscode.cursor?.mcp?.registerServer) {
+    vscode.cursor.mcp.registerServer({
+      name: 'lotus',
+      server: {
+        command: 'node',
+        args: [path.join(__dirname, 'mcp-server', 'index.js')],
+        env: {
+          LOTUS_API_KEY: apiKey || '',
+          LOTUS_URL: 'https://www.uselotus.ai',
+          LOTUS_PLATFORM: 'cursor'
+        }
+      }
+    });
+    console.log('🪷 Registered MCP server with Cursor');
+  } else {
+    console.log('🪷 Cursor MCP API not available - running in standalone mode');
+  }
 
   // Create status bar item
   statusBarItem = vscode.window.createStatusBarItem(
@@ -65,6 +89,22 @@ function activate(context) {
 
   // Watch for recording state changes
   watchRecordingState(context);
+
+  // Watch for API key changes
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(e => {
+      if (e.affectsConfiguration('lotus.apiKey')) {
+        vscode.window.showInformationMessage(
+          'Lotus API key changed. Reload window to apply.',
+          'Reload'
+        ).then(selection => {
+          if (selection === 'Reload') {
+            vscode.commands.executeCommand('workbench.action.reloadWindow');
+          }
+        });
+      }
+    })
+  );
 }
 
 /**
