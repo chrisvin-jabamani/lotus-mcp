@@ -10,8 +10,8 @@
   },
   "files": ["dist", "bin", "extension"],
   "scripts": {
-    "build": "tsc",
-    "prepublishOnly": "npm run build"
+    "build": "tsc && chmod +x dist/index.js",
+    "prepublishOnly": "npm run build && chmod +x bin/*.js dist/index.js"
   },
   "dependencies": {
     "node-mic": "^1.0.1"

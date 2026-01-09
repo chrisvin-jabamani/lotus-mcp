@@ -4,32 +4,43 @@ Create browser automation skills by demonstration. Works with **Cursor** and **C
 
 ## What is Lotus?
 
-Lotus lets you create reusable browser automations (called "skills") just by showing what you want to do. Instead of writing code, you demonstrate the workflow in a browser while narrating what you're doing, and Lotus converts it into an executable skill.
+Lotus lets you create reusable browser automations ("skills") just by showing what you want to do. Demonstrate a workflow in a browser, narrate what you're doing, and Lotus converts it into an executable skill you can run anytime.
 
-## Quick Start
+---
 
-### For Cursor Users
+## Prerequisites
 
-**1. Install the MCP:**
+**macOS:**
 ```bash
-npm install -g github:chrisvin-jabamani/lotus-mcp
+brew install sox
 ```
 
-**2. Install the VS Code Extension:**
+**Linux:**
 ```bash
-# Download the extension
-curl -L -o lotus.vsix https://github.com/chrisvin-jabamani/lotus-mcp/raw/main/extension/lotus-0.1.0.vsix
-
-# Install in Cursor
-cursor --install-extension lotus.vsix
+sudo apt-get install sox libsox-fmt-all
 ```
 
-**3. Get your API key:**
-Sign up at [uselotus.ai](https://www.uselotus.ai) to get your API key.
+**Windows:**
+Download and install SoX from https://sox.sourceforge.net/
 
-**4. Configure Cursor MCP settings:**
+---
 
-Press `Cmd+Shift+J` (Mac) or `Ctrl+Shift+J` (Windows/Linux), go to MCP settings, and add:
+## Cursor Setup
+
+### 1. Install
+
+```bash
+# Install the MCP
+npm install -g github:chrisvin-jabamani/lotus-mcp --ignore-scripts
+
+# Install the Cursor extension
+curl -L -o /tmp/lotus.vsix https://github.com/chrisvin-jabamani/lotus-mcp/raw/main/extension/lotus-0.1.0.vsix
+cursor --install-extension /tmp/lotus.vsix
+```
+
+### 2. Configure
+
+Open Cursor Settings (`Cmd+Shift+J`) → **MCP** → Add:
 
 ```json
 {
@@ -37,7 +48,7 @@ Press `Cmd+Shift+J` (Mac) or `Ctrl+Shift+J` (Windows/Linux), go to MCP settings,
     "lotus": {
       "command": "lotus-mcp-cursor",
       "env": {
-        "LOTUS_API_KEY": "your-api-key-here",
+        "LOTUS_API_KEY": "your-api-key",
         "LOTUS_URL": "https://www.uselotus.ai"
       }
     }
@@ -45,107 +56,95 @@ Press `Cmd+Shift+J` (Mac) or `Ctrl+Shift+J` (Windows/Linux), go to MCP settings,
 }
 ```
 
-**5. Restart Cursor**
+Get your API key at [uselotus.ai](https://www.uselotus.ai)
 
-**6. Start creating skills!**
+### 3. Restart Cursor
 
-Just ask Claude:
+Quit and reopen Cursor.
+
+### 4. Create your first skill
+
+Ask Claude:
 > "Create a skill to check court availability on Rec.us"
 
-The browser will open **automatically in your Cursor IDE**. Demonstrate the workflow, then say "I'm done."
+The browser opens **inside Cursor**. Demonstrate the workflow, then say "I'm done."
 
 ---
 
-### For Claude Code Users
+## Claude Code Setup
 
-**1. Install the MCP:**
+### 1. Install
+
 ```bash
-npm install -g github:chrisvin-jabamani/lotus-mcp
+npm install -g github:chrisvin-jabamani/lotus-mcp --ignore-scripts
 ```
 
-**2. Get your API key:**
-Sign up at [uselotus.ai](https://www.uselotus.ai) to get your API key.
+### 2. Configure
 
-**3. Add to Claude Code:**
 ```bash
 claude mcp add lotus -- lotus-mcp-cli
 ```
 
-When prompted, set the environment variables:
-- `LOTUS_API_KEY`: Your API key from uselotus.ai
-- `LOTUS_URL`: `https://www.uselotus.ai`
+Set environment variables when prompted:
+- `LOTUS_API_KEY` — Get yours at [uselotus.ai](https://www.uselotus.ai)
+- `LOTUS_URL` — `https://www.uselotus.ai`
 
-**4. Start creating skills!**
+### 3. Create your first skill
 
-Just ask Claude:
+Ask Claude:
 > "Create a skill to check court availability on Rec.us"
 
-The browser will open in Chrome/Safari. Demonstrate the workflow, then come back and say "I'm done."
+The browser opens in Chrome/Safari. Demonstrate the workflow, then say "I'm done."
 
 ---
 
 ## How It Works
 
 ```
-You: "Create a skill to book a tennis court"
-                    ↓
-Claude calls lotus_start_recording
-                    ↓
-🌐 Cloud browser opens (in Cursor panel or system browser)
-                    ↓
-You: Navigate, click, fill forms while narrating
-                    ↓
-You: "I'm done"
-                    ↓
-Claude calls lotus_stop_recording → lotus_refine_skill
-                    ↓
-✅ Skill created! Now you can say "Book a tennis court for Saturday"
+"Create a skill to book a tennis court"
+              ↓
+    Browser opens automatically
+              ↓
+    You demonstrate the workflow
+    (narrate what you're doing)
+              ↓
+         "I'm done"
+              ↓
+    ✅ Skill created and ready to use
 ```
 
-## Available Tools
+---
+
+## Tools
 
 | Tool | Description |
 |------|-------------|
-| `lotus_start_recording` | Start recording a new skill workflow |
-| `lotus_stop_recording` | Stop recording and analyze the workflow |
-| `lotus_refine_skill` | Convert recording into executable skill |
-| `lotus_refine_status` | Check refinement progress |
-| `lotus_refine_answer` | Answer AI clarifying questions |
+| `lotus_start_recording` | Start recording a workflow |
+| `lotus_stop_recording` | Stop and analyze |
+| `lotus_refine_skill` | Convert to executable skill |
+| `lotus_refine_status` | Check progress |
+| `lotus_refine_answer` | Answer AI questions |
 | `lotus_cancel_session` | Cancel current session |
-| `lotus_<skill_name>` | Execute a created skill |
+
+---
 
 ## Troubleshooting
 
-### Cursor: Browser doesn't open automatically
-1. Make sure the Lotus extension is installed: `Cmd+Shift+P` → type "Lotus" → you should see "Lotus: Open Browser"
-2. Try running the command manually: `Cmd+Shift+P` → "Lotus: Open Browser"
-3. Check that the MCP is configured correctly in settings
+**Installation fails with ENOENT error?**
+- Make sure to use `--ignore-scripts` flag: `npm install -g github:chrisvin-jabamani/lotus-mcp --ignore-scripts`
 
-### Claude Code: Browser doesn't open
-1. Make sure you have a default browser set on your system
-2. Try opening manually - the URL will be printed in the response
+**"spawn sox ENOENT" or audio errors?**
+- Install SoX: `brew install sox` (macOS) or `apt-get install sox` (Linux)
 
-### "Failed to connect to Lotus"
-1. Check your API key is correct
-2. Check LOTUS_URL is set to `https://www.uselotus.ai`
-3. Make sure you have internet connectivity
+**Browser doesn't open in Cursor?**
+- Check extension installed: `Cmd+Shift+P` → "Lotus: Open Browser"
+- Run command manually if needed
 
-## Development
+**"Failed to connect to Lotus"?**
+- Verify your API key is correct
+- Check `LOTUS_URL` is `https://www.uselotus.ai`
 
-```bash
-# Clone the repo
-git clone https://github.com/chrisvin-jabamani/lotus-mcp
-cd lotus-mcp
-
-# Install dependencies
-npm install
-
-# Build
-npm run build
-
-# Test locally
-LOTUS_API_KEY="your-key" LOTUS_URL="http://localhost:3000" LOTUS_PLATFORM="cli" node dist/index.js
-```
+---
 
 ## License
 
