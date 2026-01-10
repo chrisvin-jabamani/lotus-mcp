@@ -2,7 +2,7 @@
   "name": "lotus-browser-automation",
   "displayName": "Lotus - Browser Automation Skills",
   "description": "Create browser automation skills by demonstration",
-  "version": "0.2.0",
+  "version": "0.2.5",
   "publisher": "lotus-browser",
   "license": "MIT",
   "engines": {
@@ -25,6 +25,11 @@
           "type": "string",
           "default": "",
           "description": "Your Lotus API key (get one at uselotus.ai)"
+        },
+        "lotus.url": {
+          "type": "string",
+          "default": "https://www.uselotus.ai",
+          "description": "Lotus server URL (change for staging/development)"
         }
       }
     }

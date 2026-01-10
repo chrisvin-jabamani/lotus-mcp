@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-#!/usr/bin/env node
 
 // src/index.ts
 import mic from "node-mic";
@@ -231,6 +230,38 @@ async function apiCancelSession(sessionId) {
     return { error: e.message };
   }
 }
+async function apiGetSkill(skillId, includeWorkflow = false) {
+  try {
+    const url = includeWorkflow ? `${LOTUS_URL}/api/v1/skills/${skillId}?includeWorkflow=true` : `${LOTUS_URL}/api/v1/skills/${skillId}`;
+    const data = await fetchJson(url, {
+      headers: { "X-API-Key": LOTUS_API_KEY }
+    });
+    return { skill: data.skill };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+async function apiDeleteSkill(skillId) {
+  try {
+    return await fetchJson(`${LOTUS_URL}/api/v1/skills/${skillId}`, {
+      method: "DELETE",
+      headers: { "X-API-Key": LOTUS_API_KEY }
+    });
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+async function apiStartEditSkill(skillId, feedback) {
+  try {
+    return await fetchJson(`${LOTUS_URL}/api/v1/skills/${skillId}/edit`, {
+      method: "POST",
+      headers: { "X-API-Key": LOTUS_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ feedback })
+    });
+  } catch (e) {
+    return { error: e.message };
+  }
+}
 async function handleRequest(request) {
   const { id, method, params } = request;
   switch (method) {
@@ -326,6 +357,50 @@ async function handleRequest(request) {
         {
           name: "lotus_cancel_session",
           description: "Cancel the current recording or refinement session and clean up resources.",
+          inputSchema: {
+            type: "object",
+            properties: {},
+            required: []
+          }
+        },
+        // Skill management tools
+        {
+          name: "lotus_get_skill",
+          description: "Get detailed information about a specific skill, including its pseudocode and inputs.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              skill_id: { type: "string", description: "The ID of the skill to get details for" }
+            },
+            required: ["skill_id"]
+          }
+        },
+        {
+          name: "lotus_delete_skill",
+          description: "Delete a skill permanently. This action cannot be undone.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              skill_id: { type: "string", description: "The ID of the skill to delete" }
+            },
+            required: ["skill_id"]
+          }
+        },
+        {
+          name: "lotus_edit_skill",
+          description: "Edit an existing skill by providing feedback on what changes to make. Opens a browser to watch the AI refine the skill based on your feedback.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              skill_id: { type: "string", description: "The ID of the skill to edit" },
+              feedback: { type: "string", description: "Description of what changes you want to make to the skill (e.g., 'Also extract the author name', 'Change the output format to JSON', 'Fix the bug where it fails on empty results')" }
+            },
+            required: ["skill_id", "feedback"]
+          }
+        },
+        {
+          name: "lotus_list_skills",
+          description: "List all your skills with their IDs, names, descriptions, and inputs.",
           inputSchema: {
             type: "object",
             properties: {},
@@ -508,6 +583,27 @@ Ready to refine this into a skill. Call lotus_refine_skill to start the refineme
                 id,
                 result: {
                   content: [{ type: "text", text: "Skill created but details not available. Check your skills list." }]
+                }
+              });
+              return;
+            }
+            const skillExists = skills.some((s) => s.id === skill2.id);
+            if (!skillExists) {
+              log(`Warning: Skill ${skill2.id} reported as complete but not found in skills list`);
+              send({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [{
+                    type: "text",
+                    text: `\u26A0\uFE0F Skill refinement completed but the skill may not have been saved.
+
+This can happen with skills that require authentication. Try:
+1. Use the Lotus UI directly (Cmd+Shift+P \u2192 "Lotus: Open Browser")
+2. Record a simpler flow without login steps
+3. Make sure you're already logged in before recording`
+                  }],
+                  isError: true
                 }
               });
               return;
@@ -728,6 +824,27 @@ Use lotus_refine_answer to respond.`
               });
               return;
             }
+            const skillExists = skills.some((s) => s.id === skill2.id);
+            if (!skillExists) {
+              log(`Warning: Skill ${skill2.id} reported as complete but not found in skills list`);
+              send({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [{
+                    type: "text",
+                    text: `\u26A0\uFE0F Skill refinement completed but the skill may not have been saved.
+
+This can happen with skills that require authentication. Try:
+1. Use the Lotus UI directly (Cmd+Shift+P \u2192 "Lotus: Open Browser")
+2. Record a simpler flow without login steps
+3. Make sure you're already logged in before recording`
+                  }],
+                  isError: true
+                }
+              });
+              return;
+            }
             send({
               jsonrpc: "2.0",
               id,
@@ -813,6 +930,289 @@ Use lotus_refine_answer to respond.`
               type: "text",
               text: cancelled ? "Session cancelled and resources cleaned up." : "No active session to cancel."
             }]
+          }
+        });
+        return;
+      }
+      if (toolName === "lotus_list_skills") {
+        await loadSkills();
+        if (skills.length === 0) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "You don't have any skills yet. Use lotus_start_recording to create your first skill!" }]
+            }
+          });
+          return;
+        }
+        const skillsList = skills.map((s, i) => {
+          const inputs = s.inputs?.length > 0 ? s.inputs.map((inp) => `${inp.name} (${inp.type})`).join(", ") : "None";
+          return `${i + 1}. **${s.name}**
+   ID: \`${s.id}\`
+   ${s.description}
+   Inputs: ${inputs}`;
+        }).join("\n\n");
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: `\u{1F4CB} **Your Skills (${skills.length}):**
+
+${skillsList}` }]
+          }
+        });
+        return;
+      }
+      if (toolName === "lotus_get_skill") {
+        const skillId = toolArgs.skill_id;
+        if (!skillId) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "Error: skill_id is required" }],
+              isError: true
+            }
+          });
+          return;
+        }
+        const result2 = await apiGetSkill(skillId);
+        if (result2.error) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: `Error getting skill: ${result2.error}` }],
+              isError: true
+            }
+          });
+          return;
+        }
+        const skill2 = result2.skill;
+        const inputs = skill2.inputs?.length > 0 ? skill2.inputs.map((inp) => `  - **${inp.name}** (${inp.type}): ${inp.description}`).join("\n") : "  None";
+        let detailsText = `\u{1F4CB} **Skill Details**
+
+**Name:** ${skill2.name}
+**ID:** \`${skill2.id}\`
+**Description:** ${skill2.description}
+**Domain:** ${skill2.domain || "Not specified"}
+**Created:** ${skill2.created_at || "Unknown"}
+
+**Inputs:**
+${inputs}`;
+        if (skill2.pseudocode) {
+          detailsText += `
+
+**Pseudocode:**
+\`\`\`
+${skill2.pseudocode}
+\`\`\``;
+        }
+        detailsText += `
+
+**Tool name:** \`${toToolName(skill2.name)}\``;
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: detailsText }]
+          }
+        });
+        return;
+      }
+      if (toolName === "lotus_delete_skill") {
+        const skillId = toolArgs.skill_id;
+        if (!skillId) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "Error: skill_id is required" }],
+              isError: true
+            }
+          });
+          return;
+        }
+        const skillInfo = await apiGetSkill(skillId);
+        const skillName = skillInfo.skill?.name || skillId;
+        const result2 = await apiDeleteSkill(skillId);
+        if (result2.error) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: `Error deleting skill: ${result2.error}` }],
+              isError: true
+            }
+          });
+          return;
+        }
+        await loadSkills();
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: `\u{1F5D1}\uFE0F Skill "${skillName}" has been deleted.` }]
+          }
+        });
+        return;
+      }
+      if (toolName === "lotus_edit_skill") {
+        const skillId = toolArgs.skill_id;
+        const feedback = toolArgs.feedback;
+        if (!skillId) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "Error: skill_id is required" }],
+              isError: true
+            }
+          });
+          return;
+        }
+        if (!feedback) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "Error: feedback is required. Describe what changes you want to make to the skill." }],
+              isError: true
+            }
+          });
+          return;
+        }
+        if (activeRecordingSession) {
+          await apiCancelSession(activeRecordingSession.sessionId);
+          activeRecordingSession = null;
+        }
+        if (activeRefineSession) {
+          await apiCancelSession(activeRefineSession.sessionId);
+          activeRefineSession = null;
+        }
+        const skillInfo = await apiGetSkill(skillId);
+        if (skillInfo.error) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: `Error: Skill not found - ${skillInfo.error}` }],
+              isError: true
+            }
+          });
+          return;
+        }
+        const result2 = await apiStartEditSkill(skillId, feedback);
+        if (result2.error) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: `Error starting edit: ${result2.error}` }],
+              isError: true
+            }
+          });
+          return;
+        }
+        if (!result2.session_id) {
+          send({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "Error: No session ID returned from edit API" }],
+              isError: true
+            }
+          });
+          return;
+        }
+        activeRefineSession = {
+          sessionId: result2.session_id,
+          liveViewUrl: result2.live_view_url || ""
+        };
+        if (result2.live_view_url) {
+          onBrowserReady(result2.live_view_url, result2.session_id);
+        }
+        updateRecordingState("refining");
+        const pollInterval = 3e3;
+        const maxPolls = 200;
+        for (let i = 0; i < maxPolls; i++) {
+          await new Promise((r) => setTimeout(r, pollInterval));
+          const status = await apiRefineStatus(activeRefineSession.sessionId);
+          if (status.status === "complete") {
+            updateRecordingState("idle");
+            activeRefineSession = null;
+            await loadSkills();
+            const skill2 = status.skill;
+            if (!skill2) {
+              send({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [{ type: "text", text: `\u2705 Skill "${skillInfo.skill?.name}" has been updated!` }]
+                }
+              });
+              return;
+            }
+            send({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{
+                  type: "text",
+                  text: `\u2705 Skill updated successfully!
+
+**Name:** ${skill2.name}
+**Description:** ${skill2.description}
+**Inputs:** ${skill2.inputs?.length > 0 ? skill2.inputs.map((i2) => `${i2.name} (${i2.type})`).join(", ") : "None"}
+**ID:** ${skill2.id}
+
+Your changes: "${feedback}"`
+                }]
+              }
+            });
+            return;
+          }
+          if (status.status === "question") {
+            send({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{
+                  type: "text",
+                  text: `\u{1F914} The AI has a question about your edit:
+
+**${status.question}**
+
+Use lotus_refine_answer to respond.`
+                }]
+              }
+            });
+            return;
+          }
+          if (status.status === "error") {
+            updateRecordingState("idle");
+            activeRefineSession = null;
+            send({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{ type: "text", text: `Edit failed: ${status.error}` }],
+                isError: true
+              }
+            });
+            return;
+          }
+          log(`Skill edit in progress... (poll ${i + 1}/${maxPolls})`);
+        }
+        updateRecordingState("idle");
+        activeRefineSession = null;
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: "Edit timed out after 10 minutes. Please try again." }],
+            isError: true
           }
         });
         return;

@@ -28,9 +28,12 @@ let statusBarItem;
 function activate(context) {
   console.log('🪷 Lotus extension activated');
 
-  // Get API key from settings
+  // Get settings
   const config = vscode.workspace.getConfiguration('lotus');
   const apiKey = config.get('apiKey');
+  const url = config.get('url') || 'https://www.uselotus.ai';
+
+  console.log(`🪷 Using Lotus URL: ${url}`);
 
   // Register MCP server with Cursor
   if (vscode.cursor?.mcp?.registerServer) {
@@ -41,7 +44,7 @@ function activate(context) {
         args: [path.join(__dirname, 'mcp-server', 'index.js')],
         env: {
           LOTUS_API_KEY: apiKey || '',
-          LOTUS_URL: 'https://www.uselotus.ai',
+          LOTUS_URL: url,
           LOTUS_PLATFORM: 'cursor'
         }
       }
@@ -90,12 +93,13 @@ function activate(context) {
   // Watch for recording state changes
   watchRecordingState(context);
 
-  // Watch for API key changes
+  // Watch for settings changes
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration(e => {
-      if (e.affectsConfiguration('lotus.apiKey')) {
+      if (e.affectsConfiguration('lotus.apiKey') || e.affectsConfiguration('lotus.url')) {
+        const settingChanged = e.affectsConfiguration('lotus.apiKey') ? 'API key' : 'URL';
         vscode.window.showInformationMessage(
-          'Lotus API key changed. Reload window to apply.',
+          `Lotus ${settingChanged} changed. Reload window to apply.`,
           'Reload'
         ).then(selection => {
           if (selection === 'Reload') {
